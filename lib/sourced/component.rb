@@ -45,11 +45,15 @@ module Sourced
     # What #from_dir needs from a code loader, ex. a Zeitwerk::Loader (2.6.13+)
     LoaderInterface = Plumb::Types::Interface[:cpath_expected_at, :on_setup]
 
+    # What #declare takes as a component's description
+    Description = Plumb::Types::String.nullable
+
     # key:   local segment, ex. 'db'. nil for a root that isn't mounted anywhere
     # owner: the component that declared this node. Standalone components own themselves
     # type:  the declared type. Any for implicit nodes created as intermediate segments (namespaces)
     # index: every descendant, by relative key, ex. { 'sourced' => <Component>, 'sourced.db' => <Component> }
-    attr_reader :key, :parent, :owner, :type, :implementation, :status, :value, :children, :index, :boot_status
+    # description: what the component is for, as given to #declare. nil for namespaces and undescribed components
+    attr_reader :key, :parent, :owner, :type, :description, :implementation, :status, :value, :children, :index, :boot_status
 
     # notifier: receives lifecycle events. See Component::Notifier and Component::Events.
     # The root's notifier receives the events of the whole tree, so a mounted component uses its root's.
@@ -61,6 +65,7 @@ module Sourced
       @owner = owner || self
       @implicit = Plumb::Undefined == type # not declared with a type: a namespace, unless implemented
       @type = @implicit ? Plumb::Types::Any : Plumb::Composable.wrap(type)
+      @description = nil
       @implementation = nil
       @status = :open
       @value = nil
@@ -149,8 +154,12 @@ module Sourced
 
     # Declare a typed node. Dot-separated keys build the tree, creating intermediate (namespace) nodes as needed.
     # An optional block provides a default singleton implementation.
+    # An optional description says what the component is for, for documentation, CLIs, etc. See #tree and #graph
     #   comp.declare('sourced.db.logger', Logger) { Logger.new(STDOUT) }
-    def declare(ckey, type = T::Any, &default)
+    #   comp.declare('vault', Vault, description: "A secure vault for this app's secrets")
+    def declare(ckey, type = T::Any, description: nil, &default)
+      description = Description.parse(description)
+
       synchronize do
         raise LockedComponentError, "can't declare #{ckey} in a locked component" if declarations_locked?
 
@@ -159,15 +168,16 @@ module Sourced
         node = branch.children[leaf]
         if node.nil?
           node = branch.attach(leaf, Component.new(owner: self, type:))
+          node.declare_type!(type, description)
         elsif !node.owner.equal?(self)
           raise OwnershipError, ownership_message(node)
         elsif !node.implicit? && reconf.nil?
           raise DeclarationOverrideError, "#{node.path} is already declared"
         else
           # Idempotent while reconfiguring: an unchanged component keeps its value and status,
-          # and a changed type marks it to be recycled
+          # and a changed type marks it to be recycled. A changed description doesn't: it's replaced
           was = node.implicit? ? nil : node.type_name
-          node.declare_type!(type) # an implicit namespace this component created, now with a type
+          node.declare_type!(type, description) # an implicit namespace this component created, now with a type
           reconf&.changed!(node) if was && was != node.type_name
         end
         new_to_the_tree = reconf.nil? || reconf.new?(node)
@@ -754,7 +764,7 @@ module Sourced
     # Namespaces without an implementation are left out.
     #   graph = comp.graph
     #   graph.status         # => :built, the root's status
-    #   graph.components     # => [{ key: 'logger', type:, type_name:, implemented:, mode:, status:, deps:, missing:, dependents:, provider: }, ...]
+    #   graph.components     # => [{ key: 'logger', type:, type_name:, description:, implemented:, mode:, status:, deps:, missing:, dependents:, provider: }, ...]
     #   graph.to_mermaid     # => a Mermaid flowchart
     # See Component::Graph
     def graph
@@ -772,6 +782,7 @@ module Sourced
             key: n.path,
             type: n.type,
             type_name: n.type_name,
+            description: n.description,
             implemented: !impl.nil?,
             mode: impl&.mode,
             status: n.status,
@@ -804,6 +815,7 @@ module Sourced
         path:,
         type:,
         type_name:,
+        description:,
         namespace: namespace?,
         mounted: mounted?,
         implemented: !implementation.nil?,
@@ -841,9 +853,10 @@ module Sourced
 
     private def synchronize(&) = root.lock.synchronize(&)
 
-    protected def declare_type!(type)
+    protected def declare_type!(type, description)
       @implicit = false
       @type = Plumb::Composable.wrap(type)
+      @description = description&.dup&.freeze
     end
 
     # Back to an implicit namespace: a dropped component that still has children (see #reconfigure).
@@ -852,6 +865,7 @@ module Sourced
     protected def undeclare_type!
       @implicit = true
       @type = Plumb::Types::Any
+      @description = nil
       @deps = [].freeze
       @dep_nodes = [].freeze
       @implementation.tap { @implementation = nil }
@@ -897,7 +911,7 @@ module Sourced
     # copied; everything else is frozen, or a reference it has to keep as it is — its value above all
     def capture_state
       Reconfiguration::NodeState.new(
-        implementation:, type:, implicit: implicit?, deps:, dep_nodes:, deferred: deferred?,
+        implementation:, type:, description:, implicit: implicit?, deps:, dep_nodes:, deferred: deferred?,
         held: held?, status:, value:, recycle_to:, children: children.dup, index: index.dup
       )
     end
@@ -911,7 +925,7 @@ module Sourced
     # Only #capture_state and #restore_state! use these: a reconfiguration rolling back is the one
     # thing that writes a node's state wholesale
     private attr_reader :deps
-    private attr_writer :implementation, :type, :implicit, :deps, :dep_nodes, :deferred, :held,
+    private attr_writer :implementation, :type, :description, :implicit, :deps, :dep_nodes, :deferred, :held,
                         :status, :value, :recycle_to, :children, :index
 
     # The status a recycle is bringing this node back to, remembered before anything is torn down.

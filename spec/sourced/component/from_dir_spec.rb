@@ -98,6 +98,20 @@ RSpec.describe Sourced::Component, '#from_dir' do
     expect(app['lib.queries.users.custom']).to eq('custom')
   end
 
+  it 'passes descriptions on from .__install_component' do
+    write('lib/vault.rb', <<~RUBY)
+      class #{ns}::Vault
+        def self.__install_component(c) = c.declare(description: 'The vault').config { 'secret' }
+      end
+    RUBY
+    from_dir
+    loader.setup
+    app.start!
+
+    expect(app['lib.vault']).to eq('secret')
+    expect(app.node('lib.vault').description).to eq('The vault')
+  end
+
   it "doesn't install abstract components, but installs their subclasses" do
     write('lib/queries/base.rb', <<~RUBY)
       class #{ns}::Queries::Base

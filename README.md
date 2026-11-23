@@ -47,7 +47,7 @@ Requires Ruby 3.2+. Types are [Plumb](https://github.com/ismasan/plumb) types.
 
 ## Declaring components
 
-`#declare(key, type = Any, &default)` adds a typed node to the tree. Values are parsed through the declared type when they're built, so a component that builds the wrong thing fails the boot.
+`#declare(key, type = Any, description: nil, &default)` adds a typed node to the tree. Values are parsed through the declared type when they're built, so a component that builds the wrong thing fails the boot.
 
 ```ruby
 T = Sourced::Component::T # Plumb::Types
@@ -63,6 +63,20 @@ A block is a default implementation: a singleton built once, with no dependencie
 ```ruby
 App.declare('logger', T::Interface[:info]) { Logger.new($stdout) }
 ```
+
+### Descriptions
+
+A description says what a component is for. It's read back from the node, `#tree` and `#graph`, so an app can generate documentation, or a CLI, from its own configuration.
+
+```ruby
+App.declare('vault', Vault, description: "A secure vault for this app's secrets")
+
+App.node('vault').description # => "A secure vault for this app's secrets"
+
+App.graph.components.each { |c| puts "#{c[:key]}\t#{c[:type_name]}\t#{c[:description]}" }
+```
+
+It's `nil` for namespaces and components declared without one. Re-declaring a component in [`#reconfigure`](#re-configuring-a-booted-tree) replaces its description, or clears it if none is given, without recycling the component.
 
 ### Nested keys
 
@@ -819,6 +833,7 @@ node.parent          # => the my_lib component
 node.root            # => App
 node.owner           # => the component that declared it
 node.type            # => the declared type
+node.description     # => what it's for, as given to #declare. nil if not described
 node.implementation  # => deps, mode (:singleton, :dynamic or :alias) and the implementing component
 node.dep_nodes       # => the components it depends on, wildcards included. See #graph for keys
 node.children        # => { segment => Component }
@@ -861,6 +876,7 @@ store.key          # => "store"
 store.path         # => "my_lib.store"
 store.type         # => the declared type
 store.type_name    # => "Store"
+store.description  # => as given to #declare. nil if not described
 store.namespace    # => false
 store.mounted      # => false, true for mounted components
 store.implemented  # => true
@@ -922,6 +938,7 @@ graph.to_h
 #       key: 'my_lib.store',                 # full path from the root
 #       type: <Plumb type>,                  # the declared type
 #       type_name: 'Interface[append]',      # readable version of it
+#       description: 'Where events go',      # as given to #declare. nil if not described
 #       implemented: true,
 #       mode: :singleton,                    # :singleton, :dynamic or :alias. nil if not implemented
 #       status: :built,

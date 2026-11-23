@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- `#declare(key, type, description: '...')`: describe what a component is for. Read back with `#description`, and in `#tree` and `#graph`, to generate documentation or CLIs from a component tree
 - `#on_dir_load { |source, constants| }`: hear of every constant the files of a `#from_dir` define, installable or not, each time they install or reload
 - `#install_dirs!`: load the files of every `#from_dir` and declare their components on an open tree, before `#prepare!`, so classes loaded earlier (ex. by Zeitwerk's `#eager_load`) can inject them
 - `#from_dir(glob)`: declare components from the files in a directory, with `.__install_component`, and reconfigure them when the tree's Zeitwerk loader reloads

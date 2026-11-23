@@ -122,6 +122,107 @@ RSpec.describe Sourced::Component do
     end
   end
 
+  describe 'descriptions' do
+    it 'is nil unless given to #declare' do
+      comp = new_component
+      comp.declare('vault', String, description: "A secure vault for this app's secrets")
+      comp.declare('db.url', String)
+
+      expect(comp.node('vault').description).to eq("A secure vault for this app's secrets")
+      expect(comp.node('vault').description).to be_frozen
+      expect(comp.node('db.url').description).to be_nil
+      expect(comp.node('db').description).to be_nil # a namespace
+      expect(comp.description).to be_nil
+    end
+
+    it 'can be given without a type, with a default implementation' do
+      comp = new_component
+      comp.declare('vault', description: 'The vault') { 'secret' }
+      comp.start!
+
+      expect(comp['vault']).to eq('secret')
+      expect(comp.node('vault').description).to eq('The vault')
+    end
+
+    it 'describes a namespace given a type later' do
+      comp = new_component
+      comp.declare('db.url', String)
+      comp.declare('db', String, description: 'The database')
+
+      expect(comp.node('db').description).to eq('The database')
+    end
+
+    it 'must be a String' do
+      comp = new_component
+
+      expect { comp.declare('vault', String, description: :vault) }.to raise_error(Plumb::ParseError)
+      expect(comp.declared?('vault')).to be(false)
+    end
+
+    it 'is in #tree and #graph' do
+      comp = new_component
+      comp.declare('vault', String, description: 'The vault') { 'secret' }
+      comp.declare('db.url', String) { 'sqlite://' }
+
+      expect(comp.tree.root.children.map { |n| [n.key, n.description] }).to eq([['vault', 'The vault'], ['db', nil]])
+      expect(comp.tree.to_h[:root][:children].first[:description]).to eq('The vault')
+      expect(comp.graph.components.map { |c| c.values_at(:key, :description) }).to eq([['vault', 'The vault'], ['db.url', nil]])
+    end
+
+    describe 'when reconfiguring' do
+      def booted
+        new_component.tap do |comp|
+          comp.declare('reactors.audit', String, description: 'Audits things')
+          comp.component!('reactors.audit') { build { +'audit' } }
+          comp.start!
+        end
+      end
+
+      it 'is replaced by a re-declaration, without recycling the component' do
+        comp = booted
+        audit = comp['reactors.audit']
+
+        comp.reconfigure('reactors') { |b| b.declare('audit', String, description: 'Audits everything') }
+
+        expect(comp.node('reactors.audit').description).to eq('Audits everything')
+        expect(comp['reactors.audit']).to be(audit)
+        expect(comp.node('reactors.audit').status).to eq(:started)
+      end
+
+      it 'is cleared by a re-declaration without one' do
+        comp = booted
+        comp.reconfigure('reactors') { |b| b.declare('audit', String) }
+
+        expect(comp.node('reactors.audit').description).to be_nil
+      end
+
+      it 'is restored when the reconfiguration fails' do
+        comp = booted
+
+        expect do
+          comp.reconfigure('reactors') do |b|
+            b.declare('audit', String, description: 'Audits everything')
+            raise 'the file is broken'
+          end
+        end.to raise_error(RuntimeError, 'the file is broken')
+        expect(comp.node('reactors.audit').description).to eq('Audits things')
+      end
+
+      it 'is cleared when a dropped component is left as a namespace' do
+        comp = new_component
+        comp.declare('reactors.audit', String, description: 'Audits things') { 'audit' }
+        comp.declare('reactors.audit.log', String) { 'log' }
+        comp.start!
+
+        comp.reconfigure('reactors') { |b| b.declare('audit.log', String) { 'log' } }
+
+        expect(comp.node('reactors.audit')).to be_namespace
+        expect(comp.node('reactors.audit').description).to be_nil
+      end
+    end
+  end
+
+
   describe 'ownership' do
     let(:lib) do
       new_component.tap do |s|
@@ -3359,6 +3460,7 @@ RSpec.describe Sourced::Component do
         key: 'logger',
         type: logger_type,
         type_name: 'Interface[info]',
+        description: nil,
         implemented: true,
         mode: :dynamic,
         status: :open,
@@ -3739,7 +3841,7 @@ RSpec.describe Sourced::Component do
 
       it 'escapes labels' do
         node = described_class::Tree::Node.new(
-          key: 'a"b', path: 'a"b', type: nil, type_name: 'Hash<String> & more', namespace: false, mounted: false,
+          key: 'a"b', path: 'a"b', type: nil, type_name: 'Hash<String> & more', description: nil, namespace: false, mounted: false,
           implemented: false, mode: nil, status: :open, deferred: false, owner: nil, implementer: nil, children: []
         )
         tree = described_class::Tree.new(status: :open, root: node.with(key: nil, path: nil, namespace: true, children: [node]))

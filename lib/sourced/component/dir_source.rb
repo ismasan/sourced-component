@@ -181,7 +181,7 @@ module Sourced
         # A declarer for a key under this one
         def [](ckey) = Declarer.new(@owner, "#{key}.#{ckey}")
 
-        def declare(type = T::Any, &default) = tap { @owner.declare(key, type, &default) }
+        def declare(type = T::Any, description: nil, &default) = tap { @owner.declare(key, type, description:, &default) }
         def component!(...) = tap { @owner.component!(key, ...) }
         def component(...) = tap { @owner.component(key, ...) }
         def config!(...) = tap { @owner.config!(key, ...) }

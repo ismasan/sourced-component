@@ -7,6 +7,7 @@ module Sourced
     #     key: 'sourced.db',          # the component's full path from the root
     #     type: <Plumb type>,
     #     type_name: 'Interface[exec]',
+    #     description: 'The database', # as given to Component#declare. nil if not described
     #     implemented: true,
     #     mode: :singleton,           # nil if not implemented
     #     status: :built,

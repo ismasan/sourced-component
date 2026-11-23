@@ -14,7 +14,7 @@ module Sourced
       # if anything raises. The members drive both the capture and the restore, so a new one can't
       # be captured and then forgotten on the way back
       NodeState = Data.define(
-        :implementation, :type, :implicit, :deps, :dep_nodes, :deferred, :held, :status, :value,
+        :implementation, :type, :description, :implicit, :deps, :dep_nodes, :deferred, :held, :status, :value,
         :recycle_to, :children, :index
       )
 
