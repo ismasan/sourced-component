@@ -101,12 +101,20 @@ module Sourced
 
         # ex. invalid ENV for user.email: USER_EMAIL is invalid: Must match /.../
         # Values are left out, as ENV often holds secrets.
+        # A missing variable is Undefined, so the type's default applies, or nil for nullable types.
         def call(*_)
-          result = @decoder.resolve(ENV[@name])
+          result = resolve
           return result.value if result.valid?
 
           detail = ENV.key?(@name) ? "is invalid: #{ENVProvider.error_text(result.errors)}" : 'is missing'
           raise Error, "invalid ENV for #{@node.path}: #{@name} #{detail}"
+        end
+
+        private def resolve
+          return @decoder.resolve(ENV[@name]) if ENV.key?(@name)
+
+          result = @decoder.resolve(Plumb::Undefined)
+          result.valid? ? result : @decoder.resolve(nil)
         end
       end
 

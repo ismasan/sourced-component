@@ -791,6 +791,24 @@ RSpec.describe Sourced::Component do
         end
       end
 
+      it 'uses the type default when the variable is missing' do
+        with_env('LLM_PROVIDER' => nil, 'LLM_TIMEOUT' => nil) do
+          comp = new_component
+            .declare('llm.provider', Plumb::Types::String.default('openai'.freeze))
+            .declare('llm.timeout', Plumb::Types::Integer.default(30))
+            .env('LLM_PROVIDER' => 'llm.provider', 'LLM_TIMEOUT' => 'llm.timeout')
+          expect(build(comp)['llm.provider']).to eq('openai')
+          expect(comp['llm.timeout']).to eq(30)
+        end
+
+        with_env('LLM_PROVIDER' => 'anthropic') do
+          comp = new_component
+            .declare('llm.provider', Plumb::Types::String.default('openai'.freeze))
+            .env('LLM_PROVIDER' => 'llm.provider')
+          expect(build(comp)['llm.provider']).to eq('anthropic')
+        end
+      end
+
       it 'allows missing variables for nullable types' do
         with_env('USER_EMAIL' => nil) do
           comp = new_component.declare('user.email', Plumb::Types::Email.nullable).env('USER_EMAIL' => 'user.email')
